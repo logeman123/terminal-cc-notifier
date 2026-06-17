@@ -4,6 +4,15 @@ A macOS menu-bar board for keeping track of **multiple Claude Code sessions** ru
 
 Built for the workflow of running several Claude Code sessions side-by-side (e.g. one per git worktree). It rides on [SwiftBar](https://github.com/swiftbar/SwiftBar) + Claude Code hooks — there's no app to build, just a few scripts.
 
+## Screenshot
+
+The menu bar shows a live count by state; the dropdown lists each session (click a row to focus its window):
+
+<p align="center">
+  <img src="docs/board-menubar.png" alt="menu-bar count" width="200"><br><br>
+  <img src="docs/board-dropdown.png" alt="session dropdown" width="430">
+</p>
+
 ## What it shows
 
 A SwiftBar menu-bar item with one row per session:
