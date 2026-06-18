@@ -19,7 +19,7 @@ A SwiftBar menu-bar item with one row per session:
 
 | | state | meaning |
 |---|---|---|
-| 🟡 | working | actively generating / running tools |
+| 🟡 | working / busy | actively generating or running a tool — *or* idle but still running a background shell (e.g. a `run_in_background` job) |
 | 🔴 | **awaiting your answer** | blocked on an `AskUserQuestion` / plan approval — needs you |
 | 🔵 | just finished | flipped to idle in the last minute (so a fresh finish doesn't blend in) |
 | 🟢 | ready | idle / done |
@@ -28,7 +28,7 @@ Rows are prefixed with a ticket id (e.g. `[ABC-123]`) pulled from the task title
 
 ## How it works
 
-Claude Code already titles each session's terminal window with a status glyph + the task (`✳` idle, a braille spinner while working). The SwiftBar plugin enumerates your terminal app's windows via macOS Accessibility, reads those titles, and renders the board. The one thing the title *can't* tell you — "is this session waiting on a question right now?" — is supplied by a `PreToolUse` hook, because a pending `AskUserQuestion` isn't written to the transcript until it's answered. Clicking a row uses Accessibility (`AXRaise`) to focus the matching window.
+Claude Code already titles each session's terminal window with a status glyph + the task (`✳` idle, a braille spinner while working). The SwiftBar plugin enumerates your terminal app's windows via macOS Accessibility, reads those titles, and renders the board. The one thing the title *can't* tell you — "is this session waiting on a question right now?" — is supplied by a `PreToolUse` hook, because a pending `AskUserQuestion` isn't written to the transcript until it's answered. The board also keeps a session **yellow while a background shell is still running** even after the turn ends, by matching live `shell-snapshots/snapshot-*` processes back to their session via `~/.claude/sessions/`. Clicking a row uses Accessibility (`AXRaise`) to focus the matching window.
 
 ## Requirements
 

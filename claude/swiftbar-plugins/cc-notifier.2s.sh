@@ -1,6 +1,6 @@
 #!/bin/bash
 # <xbar.title>Terminal CC Notifier</xbar.title>
-# <xbar.version>v1.0</xbar.version>
+# <xbar.version>v1.1</xbar.version>
 # <xbar.desc>Per-session status board for Claude Code sessions running in a terminal. Click a row to focus that window.</xbar.desc>
 # <swiftbar.runInBash>true</swiftbar.runInBash>
 #
@@ -11,6 +11,8 @@
 #   🔴 awaiting   - flagged by hooks/awaiting-state.sh (pending AskUserQuestion/
 #                   ExitPlanMode — invisible to the transcript, so a hook is the
 #                   only signal; keyed by sha1 of the window title)
+#   🟡 busy       - idle window whose session is still running a shell (e.g. a
+#                   `run_in_background` job) — stays yellow until the shell exits
 #   🔵 just done  - flipped working->ready within the last NEW_SECS
 #   🟢 ready / 🟡 working
 # Clicking a row raises that terminal window. Needs Accessibility permission for
@@ -51,18 +53,73 @@ OSA
 )"
 
 TITLES="$TITLES" FOCUS="$FOCUS" TICKET_REGEX="$TICKET_REGEX" NEW_SECS="$NEW_SECS" "$PY" -c '
-import os, re, json, time, hashlib, subprocess, urllib.parse
+import os, re, json, time, glob, hashlib, subprocess, urllib.parse
 
 focus = os.environ["FOCUS"]
 GIT = "/usr/bin/git"
 STATE = os.path.expanduser("~/.claude/agent-status/.board-state.json")
 AWAIT_DIR = os.path.expanduser("~/.claude/agent-status/awaiting")
+PROJECTS = os.path.expanduser("~/.claude/projects")
+SESSIONS = os.path.expanduser("~/.claude/sessions")
 NEW_SECS = int(os.environ.get("NEW_SECS") or 60)
 TICKET_RE = os.environ.get("TICKET_REGEX") or ""
 
 def is_awaiting(task):
     slug = hashlib.sha1(task.encode("utf-8")).hexdigest()[:16]
     return os.path.exists(os.path.join(AWAIT_DIR, slug + ".flag"))
+
+def busy_titles():
+    """Window titles (== transcript aiTitle) of sessions still running a shell —
+    the Claude Code bash tool, including run_in_background jobs — so an idle
+    window stays yellow until the shell exits. A running shell is a
+    `shell-snapshots/snapshot-*` process whose ppid is a Claude session PID;
+    ~/.claude/sessions/<pid>.json maps that to sessionId + cwd, and the
+    transcript ai-title record equals the window title (precise per-session,
+    so only the session running the shell turns yellow). Set
+    CC_BOARD_BUSY (newline-separated titles) to override for testing. Fails safe
+    to empty if Claude Code internals differ."""
+    env = os.environ.get("CC_BOARD_BUSY")
+    if env is not None:
+        return set(t for t in env.split("\n") if t.strip())
+    titles = set()
+    try:
+        ps = subprocess.run(["ps", "-eo", "ppid=,command="], capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        return titles
+    ppids = set()
+    for ln in ps.splitlines():
+        if "shell-snapshots/snapshot-" in ln:
+            p = ln.split(None, 1)
+            if p:
+                ppids.add(p[0].strip())
+    if not ppids:
+        return titles
+    for f in glob.glob(os.path.join(SESSIONS, "*.json")):
+        try:
+            s = json.load(open(f))
+        except Exception:
+            continue
+        if str(s.get("pid")) not in ppids:
+            continue
+        sid, cwd = s.get("sessionId"), s.get("cwd", "")
+        if not sid:
+            continue
+        tf = os.path.join(PROJECTS, re.sub(r"[^A-Za-z0-9]", "-", cwd), sid + ".jsonl")
+        if not os.path.exists(tf):
+            continue
+        ai = None
+        try:
+            for l in open(tf):
+                if "\"type\":\"ai-title\"" in l:
+                    try:
+                        ai = json.loads(l).get("aiTitle")
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        if ai:
+            titles.add(ai)
+    return titles
 
 def ticket(s):
     if not TICKET_RE:
@@ -78,6 +135,7 @@ try:
 except Exception:
     state = {}
 now = time.time()
+BUSY = busy_titles()
 
 windows = []
 for line in os.environ.get("TITLES", "").split("\n"):
@@ -111,11 +169,13 @@ for task, live, cwd in windows:
             ready_since = prev.get("ready_since")
     newstate[task] = {"state": live, "ready_since": ready_since}
 
-    # precedence: working > awaiting > just-finished > ready
+    # precedence: working > awaiting > busy-shell > just-finished > ready
     if live == "working":
         emoji = "\U0001F7E1"; c_working += 1; color = ""
     elif is_awaiting(task):
         emoji = "\U0001F534"; c_await += 1; color = " color=#e5484d"
+    elif task in BUSY:
+        emoji = "\U0001F7E1"; c_working += 1; color = ""              # 🟡 background shell still running
     elif ready_since is not None and (now - ready_since) < NEW_SECS:
         emoji = "\U0001F535"; c_new += 1; color = " color=#3b9dff"
     else:
