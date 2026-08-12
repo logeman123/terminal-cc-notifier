@@ -5,7 +5,8 @@
 # <swiftbar.runInBash>true</swiftbar.runInBash>
 #
 # Each Claude Code session titles its terminal window with a status glyph + the
-# task (✳ = idle/ready, braille spinner = working). This SwiftBar plugin
+# task (✳ = idle/ready, any other symbol glyph = a spinner frame = working;
+# Claude Code has changed spinner sets between releases). This SwiftBar plugin
 # enumerates the terminal app's windows (via macOS Accessibility), parses the
 # glyph, and renders a menu-bar board:
 #   🔴 awaiting   - flagged by hooks/awaiting-state.sh (pending AskUserQuestion/
@@ -32,7 +33,7 @@ PY=/usr/bin/python3
 
 # title<TAB>docURL per window. docURL (OSC-7 cwd) is used for the ticket-from-
 # branch fallback; absent on some terminals -> degrades gracefully.
-TITLES="$(TERM_APP="$TERM_APP" osascript <<'OSA' 2>/dev/null
+TITLES="${CC_BOARD_TITLES-$(TERM_APP="$TERM_APP" osascript <<'OSA' 2>/dev/null
 set termApp to (system attribute "TERM_APP")
 set out to ""
 tell application "System Events"
@@ -50,15 +51,15 @@ tell application "System Events"
 end tell
 return out
 OSA
-)"
+)}"
 
 TITLES="$TITLES" FOCUS="$FOCUS" TICKET_REGEX="$TICKET_REGEX" NEW_SECS="$NEW_SECS" "$PY" -c '
-import os, re, json, time, glob, hashlib, subprocess, urllib.parse
+import os, re, json, time, glob, hashlib, subprocess, unicodedata, urllib.parse
 
 focus = os.environ["FOCUS"]
 GIT = "/usr/bin/git"
-STATE = os.path.expanduser("~/.claude/agent-status/.board-state.json")
-AWAIT_DIR = os.path.expanduser("~/.claude/agent-status/awaiting")
+STATE = os.environ.get("CC_BOARD_STATE", os.path.expanduser("~/.claude/agent-status/.board-state.json"))
+AWAIT_DIR = os.environ.get("CC_BOARD_AWAIT", os.path.expanduser("~/.claude/agent-status/awaiting"))
 PROJECTS = os.path.expanduser("~/.claude/projects")
 SESSIONS = os.path.expanduser("~/.claude/sessions")
 NEW_SECS = int(os.environ.get("NEW_SECS") or 60)
@@ -145,13 +146,9 @@ for line in os.environ.get("TITLES", "").split("\n"):
     title = parts[0]
     doc = parts[1] if len(parts) > 1 else ""
     g = title[0]
-    o = ord(g)
-    if g == "✳":
-        live = "ready"
-    elif 0x2800 <= o <= 0x28FF:
-        live = "working"
-    else:
+    if unicodedata.category(g) != "So":
         continue                       # not a Claude session window
+    live = "ready" if g == "✳" else "working"
     task = title[1:].strip() or "Claude Code"
     cwd = urllib.parse.unquote(doc[7:]).rstrip("/") if doc.startswith("file://") else ""
     windows.append((task, live, cwd))
